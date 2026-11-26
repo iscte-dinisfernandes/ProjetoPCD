@@ -25,6 +25,6 @@ public class AreaTemperatureOrderEvent extends HighLevelOrderEvent {
 	@Override
 	public String toString() {
 		return "AreaTemperatureOrderEvent[área=" + getArea() + ", modo=" + mode + ", origem=" + getDeviceId()
-				+ ", hora=" + getTimeString() + "]";
+				+ ", hora=" + getTime() + "]";
 	}
 }

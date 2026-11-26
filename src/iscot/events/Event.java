@@ -2,7 +2,6 @@ package iscot.events;
 
 import java.io.Serializable;
 import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 
 import iscot.enums.Areas;
 
@@ -18,8 +17,6 @@ import iscot.enums.Areas;
 public abstract class Event implements Serializable {
 
 	private static final long serialVersionUID = 1L;
-	private static final DateTimeFormatter HORA = DateTimeFormatter.ofPattern("HH:mm:ss");
-	//alterar TO DO
 
 	/** Id do dispositivo que criou o evento (atribuído pelo servidor no registo). */
 	private final String deviceId;
@@ -46,14 +43,9 @@ public abstract class Event implements Serializable {
 		return time;
 	}
 
-	/** Hora no formato HH:MM:SS, útil para o histórico dos atuadores. */
-	public String getTimeString() {
-		return time.format(HORA);
-	}
-
 	@Override
 	public String toString() {
 		return getClass().getSimpleName() + "[área=" + area + ", origem=" + deviceId
-				+ ", hora=" + getTimeString() + "]";
+				+ ", hora=" + time + "]";
 	}
 }

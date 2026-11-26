@@ -26,6 +26,6 @@ public abstract class HighLevelOrderEvent extends Event {
 	@Override
 	public String toString() {
 		return getClass().getSimpleName() + "[área=" + getArea() + ", " + (turnOn ? "ligar" : "desligar")
-				+ ", origem=" + getDeviceId() + ", hora=" + getTimeString() + "]";
+				+ ", origem=" + getDeviceId() + ", hora=" + getTime() + "]";
 	}
 }

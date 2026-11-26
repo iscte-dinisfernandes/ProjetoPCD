@@ -28,6 +28,6 @@ public abstract class SensorEvent extends Event {
 	@Override
 	public String toString() {
 		return getClass().getSimpleName() + "[área=" + getArea() + ", valor=" + value + " " + getUnit()
-				+ ", origem=" + getDeviceId() + ", hora=" + getTimeString() + "]";
+				+ ", origem=" + getDeviceId() + ", hora=" + getTime() + "]";
 	}
 }
