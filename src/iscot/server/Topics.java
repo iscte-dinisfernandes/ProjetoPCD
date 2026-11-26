@@ -12,11 +12,11 @@ import iscot.events.HighLevelOrderEvent;
 import iscot.events.SensorEvent;
 
 /**
- * Estrutura de tópicos e áreas (fase 2).
+ * Estrutura:
  *
- * Um tópico é identificado por (tipo de quem publica, área):
- *  - tópico SENSOR  + área: leituras dos sensores dessa área (lidas pelos decisores);
- *  - tópico DECIDER + área: ordens de alto nível dessa área (lidas pelos atuadores).
+ * Há dois tópicos:
+ * - SENSOR: leituras dos sensores (quem as lê são os decisores);
+ * - DECIDER: ordens de alto nível dos decisores (quem as lê são os atuadores).
  *
  * Para cada par guardamos uma lista de eventos, pela ordem em que chegaram.
  * Nesta fase ainda não há threads, por isso a lista é uma lista normal.
@@ -36,8 +36,8 @@ public class Topics {
 		}
 	}
 
-	/** Diz em que tópico um evento deve ser publicado, conforme a sua classe. */
-	public static Type topicOf(Event event) {
+	/** Coloca o evento no fim da lista do seu tópico e da sua área. */
+	public void publish(Event event) {
 		if (event instanceof SensorEvent) {
 			return Type.SENSOR;
 		}
@@ -52,7 +52,7 @@ public class Topics {
 		topics.get(topicOf(event)).get(event.getArea()).add(event);
 	}
 
-	/** Devolve os eventos de um tópico numa área (a cabeça da fila é o índice 0). */
+	/** Devolve os eventos de um tópico (SENSOR ou DECIDER) numa área. */
 	public List<Event> getEvents(Type topic, Areas area) {
 		return topics.get(topic).get(area);
 	}
