@@ -19,6 +19,7 @@ public abstract class Event implements Serializable {
 
 	private static final long serialVersionUID = 1L;
 	private static final DateTimeFormatter HORA = DateTimeFormatter.ofPattern("HH:mm:ss");
+	//alterar TO DO
 
 	/** Id do dispositivo que criou o evento (atribuído pelo servidor no registo). */
 	private final String deviceId;

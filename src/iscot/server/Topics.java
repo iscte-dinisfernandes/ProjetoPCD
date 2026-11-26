@@ -12,7 +12,7 @@ import iscot.events.HighLevelOrderEvent;
 import iscot.events.SensorEvent;
 
 /**
- * Estrutura de tópicos e áreas (fase 2).
+ * Estrutura:
  *
  * Há dois tópicos:
  *  - SENSOR:  leituras dos sensores (quem as lê são os decisores);

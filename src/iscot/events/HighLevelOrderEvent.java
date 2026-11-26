@@ -21,6 +21,7 @@ public abstract class HighLevelOrderEvent extends Event {
 	public boolean isTurnOn() {
 		return turnOn;
 	}
+	
 
 	@Override
 	public String toString() {
