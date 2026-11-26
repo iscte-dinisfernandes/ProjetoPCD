@@ -5,6 +5,7 @@ import java.io.IOException;
 
 import javax.swing.JFrame;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 
 import iscot.client.gui.SensorControl;
 import iscot.enums.Areas;
@@ -69,20 +70,24 @@ public class LightSensor {
 
 		// Conectar ao servidor
 		try {
-			connection = new Connection(host, port, Type.SENSOR, area, null);
-			connection.start();
-			janela.setTitle("Luminosidade - " + area + " [" + connection.getAssignedDeviceId() + "]");
+			Connection conn = new Connection(host, port, Type.SENSOR, area, null);
+			conn.start();
+			connection = conn;
+			String deviceId = conn.getAssignedDeviceId();
+			SwingUtilities.invokeLater(() -> janela.setTitle("Luminosidade - " + finalArea + " [" + deviceId + "]"));
 
 			// Enviar leitura inicial ao servidor
-			connection.sendEvent(new LightSensorEvent(connection.getAssignedDeviceId(), area, 70));
+			conn.sendEvent(new LightSensorEvent(deviceId, area, 70));
 
 			janela.addWindowListener(new java.awt.event.WindowAdapter() {
 				@Override
 				public void windowClosing(java.awt.event.WindowEvent e) {
-					connection.close();
+					conn.close();
+					connection = null;
 				}
 			});
 		} catch (Exception e) {
+			connection = null;
 			System.out.println("[LightSensor] Servidor não disponível em " + host + ":" + port + " (" + e.getMessage() + "). Modo offline.");
 		}
 	}

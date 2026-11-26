@@ -47,46 +47,50 @@ public class Connection {
 	 * e efetua o registo inicial do cliente.
 	 */
 	public synchronized void start() throws IOException, ClassNotFoundException {
-		InetAddress address = InetAddress.getByName(host);
-		socket = new Socket(address, port);
+		try {
+			InetAddress address = InetAddress.getByName(host);
+			socket = new Socket(address, port);
 
-		// Regra dos slides (slide 38): canais criados com flush no ObjectOutputStream
-		out = new ObjectOutputStream(socket.getOutputStream());
-		out.flush();
-		in = new ObjectInputStream(socket.getInputStream());
+			// Regra dos slides (slide 38-40): criar canais por ordem inversa à do servidor
+			// Servidor cria out (com flush) -> in; Cliente cria in -> out (com flush)
+			in = new ObjectInputStream(socket.getInputStream());
+			out = new ObjectOutputStream(socket.getOutputStream());
+			out.flush();
 
-		// Enviar pedido de registo inicial (Requisito 2.1)
-		RegistrationEvent reg = new RegistrationEvent(clientType, area);
-		out.writeObject(reg);
-		out.flush();
+			// Enviar pedido de registo inicial (Requisito 2.1)
+			RegistrationEvent reg = new RegistrationEvent(clientType, area);
+			out.writeObject(reg);
+			out.flush();
 
-		// Ler resposta de registo do servidor
-		Object respObj = in.readObject();
-		if (respObj instanceof RegistrationResponse) {
-			RegistrationResponse resp = (RegistrationResponse) respObj;
-			if (resp.isSuccess()) {
-				this.assignedDeviceId = resp.getDeviceId();
-				System.out.println("[Connection] Registado com sucesso no servidor! ID: " + assignedDeviceId);
-			} else {
-				close();
-				throw new IOException("Registo recusado pelo servidor: " + resp.getMessage());
-			}
-		} else {
-			close();
-			throw new IOException("Resposta inesperada do servidor: " + respObj);
-		}
-
-		running = true;
-
-		// Se tiver listener registado (Decisores e Atuadores), inicia uma thread para ler do socket
-		if (listener != null) {
-			listenerThread = new Thread("ClientListener-" + assignedDeviceId) {
-				@Override
-				public void run() {
-					listenLoop();
+			// Ler resposta de registo do servidor
+			Object respObj = in.readObject();
+			if (respObj instanceof RegistrationResponse) {
+				RegistrationResponse resp = (RegistrationResponse) respObj;
+				if (resp.isSuccess()) {
+					this.assignedDeviceId = resp.getDeviceId();
+					System.out.println("[Connection] Registado com sucesso no servidor! ID: " + assignedDeviceId);
+				} else {
+					throw new IOException("Registo recusado pelo servidor: " + resp.getMessage());
 				}
-			};
-			listenerThread.start();
+			} else {
+				throw new IOException("Resposta inesperada do servidor: " + respObj);
+			}
+
+			running = true;
+
+			// Se tiver listener registado (Decisores e Atuadores), inicia uma thread para ler do socket
+			if (listener != null) {
+				listenerThread = new Thread("ClientListener-" + assignedDeviceId) {
+					@Override
+					public void run() {
+						listenLoop();
+					}
+				};
+				listenerThread.start();
+			}
+		} catch (IOException | ClassNotFoundException e) {
+			close();
+			throw e;
 		}
 	}
 

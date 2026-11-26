@@ -6,6 +6,7 @@ import java.io.IOException;
 import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 
 import iscot.client.gui.ActionHistoryPanel;
 import iscot.client.gui.LightIcon;
@@ -73,7 +74,8 @@ public class LightActuator {
 				}
 			});
 			connection.start();
-			janela.setTitle("Iluminação - " + area + " [" + connection.getAssignedDeviceId() + "]");
+			String deviceId = connection.getAssignedDeviceId();
+			SwingUtilities.invokeLater(() -> janela.setTitle("Iluminação - " + finalArea + " [" + deviceId + "]"));
 
 			janela.addWindowListener(new java.awt.event.WindowAdapter() {
 				@Override

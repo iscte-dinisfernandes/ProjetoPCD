@@ -5,6 +5,7 @@ import java.io.IOException;
 
 import javax.swing.JFrame;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 
 import iscot.client.gui.SensorControl;
 import iscot.enums.Areas;
@@ -68,19 +69,23 @@ public class HumiditySensor {
 		janela.setVisible(true);
 
 		try {
-			connection = new Connection(host, port, Type.SENSOR, area, null);
-			connection.start();
-			janela.setTitle("Humidade do Ar - " + area + " [" + connection.getAssignedDeviceId() + "]");
+			Connection conn = new Connection(host, port, Type.SENSOR, area, null);
+			conn.start();
+			connection = conn;
+			String deviceId = conn.getAssignedDeviceId();
+			SwingUtilities.invokeLater(() -> janela.setTitle("Humidade do Ar - " + finalArea + " [" + deviceId + "]"));
 
-			connection.sendEvent(new HumiditySensorEvent(connection.getAssignedDeviceId(), area, 50));
+			conn.sendEvent(new HumiditySensorEvent(deviceId, area, 50));
 
 			janela.addWindowListener(new java.awt.event.WindowAdapter() {
 				@Override
 				public void windowClosing(java.awt.event.WindowEvent e) {
-					connection.close();
+					conn.close();
+					connection = null;
 				}
 			});
 		} catch (Exception e) {
+			connection = null;
 			System.out.println("[HumiditySensor] Servidor não disponível em " + host + ":" + port + " (" + e.getMessage() + "). Modo offline.");
 		}
 	}

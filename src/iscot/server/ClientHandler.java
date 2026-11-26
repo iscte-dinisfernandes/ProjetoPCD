@@ -55,9 +55,9 @@ public class ClientHandler extends Thread {
 			this.clientType = reg.getType();
 			this.area = reg.getArea();
 
-			// Validar se o tipo é válido (Requisito 2.1: se o tipo não existir a ligação é recusada)
-			if (clientType == null || clientType == Type.DWC) {
-				sendReject("Tipo de dispositivo desconhecido ou inválido: " + clientType);
+			// Validar se o tipo e a área são válidos (Requisito 2.1: se o tipo não existir a ligação é recusada)
+			if (clientType == null || clientType == Type.DWC || area == null) {
+				sendReject("Tipo de dispositivo ou área inválidos: tipo=" + clientType + ", área=" + area);
 				return;
 			}
 

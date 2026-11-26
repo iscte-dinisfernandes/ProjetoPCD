@@ -2,13 +2,14 @@ package iscot.client.gui;
 
 import java.awt.*;
 import java.awt.geom.*;
+import javax.swing.SwingUtilities;
 
 import iscot.enums.AirConditioningMode;
 
 public class ACIcon extends ComponentState {
 	
 	
-	private AirConditioningMode mode = AirConditioningMode.Desligado;
+	private volatile AirConditioningMode mode = AirConditioningMode.Desligado;
 	private double temperature = -1;
 
 	public boolean isLigado() {
@@ -19,8 +20,10 @@ public class ACIcon extends ComponentState {
  * @param modo: valores 
  */
 	public void setModo(AirConditioningMode mode) {
-	    this.mode = mode;
-	    setAtivo(mode!=AirConditioningMode.Desligado);
+	    SwingUtilities.invokeLater(() -> {
+	        this.mode = mode;
+	        setAtivo(mode != AirConditioningMode.Desligado);
+	    });
 	}
 
 	public AirConditioningMode getModo() {

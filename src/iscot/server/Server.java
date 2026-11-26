@@ -122,21 +122,28 @@ public class Server {
 		}
 	}
 
-	public synchronized void stop() {
-		running = false;
+	public void stop() {
+		List<ClientHandler> snapshot;
+		boolean wasRunning;
+		synchronized (this) {
+			wasRunning = running;
+			running = false;
+			snapshot = new ArrayList<>(clients);
+			clients.clear();
+		}
+
 		try {
 			if (serverSocket != null && !serverSocket.isClosed()) {
 				serverSocket.close();
 			}
 		} catch (IOException ignored) {}
 
-		synchronized (this) {
-			for (ClientHandler client : clients) {
-				client.close();
-			}
-			clients.clear();
+		for (ClientHandler client : snapshot) {
+			client.close();
 		}
-		System.out.println("[Server] Servidor IscoT encerrado.");
+		if (wasRunning) {
+			System.out.println("[Server] Servidor IscoT encerrado.");
+		}
 	}
 
 	public static void main(String[] args) {

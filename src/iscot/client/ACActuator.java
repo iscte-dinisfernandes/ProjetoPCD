@@ -6,6 +6,7 @@ import java.io.IOException;
 import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 
 import iscot.client.gui.ACIcon;
 import iscot.client.gui.ActionHistoryPanel;
@@ -82,7 +83,8 @@ public class ACActuator {
 				}
 			});
 			connection.start();
-			janela.setTitle("Ar Condicionado - " + area + " [" + connection.getAssignedDeviceId() + "]");
+			String deviceId = connection.getAssignedDeviceId();
+			SwingUtilities.invokeLater(() -> janela.setTitle("Ar Condicionado - " + finalArea + " [" + deviceId + "]"));
 
 			janela.addWindowListener(new java.awt.event.WindowAdapter() {
 				@Override
