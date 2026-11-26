@@ -88,10 +88,15 @@ public class IrrigationActuator {
 	}
 
 	public static void processarOrdem(AreaIrrigationOrderEvent evento, IrrigationIcon icon, ActionHistoryPanel history) {
-		boolean ligar = evento.isTurnOn();
-		icon.setAtiva(ligar);
-		String acao = ligar ? "Rega ativada" : "Rega desativada";
-		history.addAction(acao);
-		System.out.println("[Irrigação @" + evento.getArea() + "] Processou ordem: " + acao);
+		SwingUtilities.invokeLater(() -> {
+			boolean ligar = evento.isTurnOn();
+			if (icon.isAtiva() == ligar) {
+				return;
+			}
+			icon.setAtiva(ligar);
+			String acao = ligar ? "Rega ativada" : "Rega desativada";
+			history.addAction(acao);
+			System.out.println("[Irrigação @" + evento.getArea() + "] Processou ordem: " + acao);
+		});
 	}
 }

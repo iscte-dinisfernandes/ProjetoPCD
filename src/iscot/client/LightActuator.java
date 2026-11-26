@@ -89,10 +89,15 @@ public class LightActuator {
 	}
 
 	public static void processarOrdem(AreaLightingOrderEvent evento, LightIcon icon, ActionHistoryPanel history) {
-		boolean ligar = evento.isTurnOn();
-		icon.setLigada(ligar);
-		String acao = ligar ? "Lâmpada ligada" : "Lâmpada desligada";
-		history.addAction(acao);
-		System.out.println("[Lâmpada @" + evento.getArea() + "] Processou ordem: " + acao);
+		SwingUtilities.invokeLater(() -> {
+			boolean ligar = evento.isTurnOn();
+			if (icon.isLigada() == ligar) {
+				return;
+			}
+			icon.setLigada(ligar);
+			String acao = ligar ? "Lâmpada ligada" : "Lâmpada desligada";
+			history.addAction(acao);
+			System.out.println("[Lâmpada @" + evento.getArea() + "] Processou ordem: " + acao);
+		});
 	}
 }

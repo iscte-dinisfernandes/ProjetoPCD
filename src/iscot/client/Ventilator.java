@@ -88,10 +88,15 @@ public class Ventilator {
 	}
 
 	public static void processarOrdem(AreaVentilationOrderEvent evento, VentilatorIcon icon, ActionHistoryPanel history) {
-		boolean ligar = evento.isTurnOn();
-		icon.setLigado(ligar);
-		String acao = ligar ? "Ventilador ligado" : "Ventilador desligado";
-		history.addAction(acao);
-		System.out.println("[Ventilador @" + evento.getArea() + "] Processou ordem: " + acao);
+		SwingUtilities.invokeLater(() -> {
+			boolean ligar = evento.isTurnOn();
+			if (icon.isLigado() == ligar) {
+				return;
+			}
+			icon.setLigado(ligar);
+			String acao = ligar ? "Ventilador ligado" : "Ventilador desligado";
+			history.addAction(acao);
+			System.out.println("[Ventilador @" + evento.getArea() + "] Processou ordem: " + acao);
+		});
 	}
 }

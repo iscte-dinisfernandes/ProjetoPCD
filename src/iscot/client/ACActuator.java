@@ -14,6 +14,7 @@ import iscot.enums.AirConditioningMode;
 import iscot.enums.Areas;
 import iscot.enums.Type;
 import iscot.events.AreaTemperatureOrderEvent;
+import iscot.events.AreaVentilationOrderEvent;
 
 /**
  * Cliente Atuador: Ar Condicionado
@@ -80,6 +81,9 @@ public class ACActuator {
 				if (event instanceof AreaTemperatureOrderEvent) {
 					AreaTemperatureOrderEvent ordem = (AreaTemperatureOrderEvent) event;
 					processarOrdem(ordem, acIcon, historyPanel);
+				} else if (event instanceof AreaVentilationOrderEvent) {
+					AreaVentilationOrderEvent ordem = (AreaVentilationOrderEvent) event;
+					processarOrdemVentilacao(ordem, acIcon, historyPanel);
 				}
 			});
 			connection.start();
@@ -98,12 +102,44 @@ public class ACActuator {
 	}
 
 	public static void processarOrdem(AreaTemperatureOrderEvent evento, ACIcon icon, ActionHistoryPanel history) {
-		AirConditioningMode modo = evento.getMode();
-		icon.setModo(modo);
-		String acao = (modo == AirConditioningMode.Desligado)
-				? "Ar condicionado desligado"
-				: "Ar condicionado em modo " + modo;
-		history.addAction(acao);
-		System.out.println("[AC @" + evento.getArea() + "] Processou ordem: " + acao);
+		SwingUtilities.invokeLater(() -> {
+			AirConditioningMode modo = evento.getMode();
+			if (icon.getModo() == modo) {
+				return;
+			}
+			icon.setModo(modo);
+			String acao = (modo == AirConditioningMode.Desligado)
+					? "Ar condicionado desligado"
+					: "Ar condicionado em modo " + modo;
+			history.addAction(acao);
+			System.out.println("[AC @" + evento.getArea() + "] Processou ordem: " + acao);
+		});
+	}
+
+	/**
+	 * Regra da Secção 1.2: só entra em modo Ventilação se não estiver já em Aquecimento ou Frio.
+	 */
+	public static void processarOrdemVentilacao(AreaVentilationOrderEvent evento, ACIcon icon, ActionHistoryPanel history) {
+		SwingUtilities.invokeLater(() -> {
+			AirConditioningMode atual = icon.getModo();
+			if (evento.isTurnOn()) {
+				if (atual == AirConditioningMode.Aquecimento || atual == AirConditioningMode.Frio) {
+					System.out.println("[AC @" + evento.getArea() + "] Ignorou ventilação porque já está em modo " + atual);
+					return;
+				}
+				if (atual == AirConditioningMode.Ventilação) {
+					return;
+				}
+				icon.setModo(AirConditioningMode.Ventilação);
+				String acao = "Ar condicionado em modo " + AirConditioningMode.Ventilação;
+				history.addAction(acao);
+				System.out.println("[AC @" + evento.getArea() + "] Processou ordem de ventilação: " + acao);
+			} else if (atual == AirConditioningMode.Ventilação) {
+				icon.setModo(AirConditioningMode.Desligado);
+				String acao = "Ar condicionado desligado";
+				history.addAction(acao);
+				System.out.println("[AC @" + evento.getArea() + "] Desligou ventilação.");
+			}
+		});
 	}
 }

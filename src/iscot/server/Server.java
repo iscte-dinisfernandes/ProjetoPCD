@@ -4,40 +4,79 @@ import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import iscot.enums.Areas;
 import iscot.enums.Type;
 import iscot.events.Event;
-import iscot.events.HighLevelOrderEvent;
-import iscot.events.SensorEvent;
 
 /**
  * Servidor central IscoT (Message Broker).
  *
- * Segue a arquitetura clássica dos slides de PCD:
- * - ServerSocket num porto conhecido;
- * - Ciclo de aceitação de ligações (accept bloqueante);
- * - Lança uma thread dedicada (ClientHandler) por cada cliente ligado;
- * - Gere registos, atribuição de IDs únicos e encaminhamento de eventos.
+ * Implementa:
+ * - ServerSocket com uma thread dedicada (ClientHandler) por cliente (Requisito 1.1);
+ * - Filas de eventos por (tópico, área) em Topics;
+ * - Dispatchers por (tópico, área) que disponibilizam o evento à cabeça da fila e só
+ *   avançam para o próximo evento quando todos os clientes interessados consultam o evento
+ *   ou após um tempo máximo de espera (ModifiedCountdownLatch - Requisito 2.2 / Fase 7).
  */
 public class Server {
 
 	public static final int DEFAULT_PORT = 8080;
+	public static final int DEFAULT_WAIT_PERIOD_MS = 3000;
 
 	private final int port;
+	private final int waitPeriodMs;
 	private final List<ClientHandler> clients = new ArrayList<>();
 	private final Topics topics = new Topics();
+	private final Map<String, TopicSlot> topicSlots = new HashMap<>();
+	private final List<Thread> dispatcherThreads = new ArrayList<>();
+
 	private int idCounter = 1;
 	private volatile boolean running = true;
 	private ServerSocket serverSocket;
 
+	static class DeliveryTask {
+		final Event event;
+		final long seq;
+		final ModifiedCountdownLatch latch;
+
+		DeliveryTask(Event event, long seq, ModifiedCountdownLatch latch) {
+			this.event = event;
+			this.seq = seq;
+			this.latch = latch;
+		}
+	}
+
+	private static class TopicSlot {
+		Event currentEvent;
+		long seq;
+		ModifiedCountdownLatch latch;
+		Set<String> pendingDeviceIds;
+	}
+
 	public Server(int port) {
+		this(port, DEFAULT_WAIT_PERIOD_MS);
+	}
+
+	public Server(int port, int waitPeriodMs) {
 		this.port = port;
+		this.waitPeriodMs = waitPeriodMs;
+		Type[] managedTopics = { Type.SENSOR, Type.DECIDER };
+		for (Type topic : managedTopics) {
+			for (Areas area : Areas.values()) {
+				topicSlots.put(slotKey(topic, area), new TopicSlot());
+			}
+		}
 	}
 
 	public void start() throws IOException {
 		serverSocket = new ServerSocket(port);
+		startDispatchers();
 		System.out.println("==================================================");
 		System.out.println("   Servidor IscoT iniciado no porto " + port);
 		System.out.println("==================================================");
@@ -58,78 +97,188 @@ public class Server {
 		}
 	}
 
-	/**
-	 * Regista um novo cliente e atribui-lhe um ID único no sistema (Requisito 2.1).
-	 * Método sincronizado (recurso partilhado protegido).
-	 */
-	public synchronized String registerClient(ClientHandler handler) {
-		String id = "dev-" + handler.getClientType().name().toLowerCase() + "-" + (idCounter++);
-		clients.add(handler);
-		return id;
-	}
-
-	/**
-	 * Remove um cliente quando este se desliga.
-	 */
-	public synchronized void unregisterClient(ClientHandler handler) {
-		clients.remove(handler);
-		System.out.println("[Server] Cliente removido: " + handler.getDeviceId() + " (Total ativos: " + clients.size() + ")");
-	}
-
-	/**
-	 * Callback chamado quando um ClientHandler recebe um evento do seu cliente.
-	 * 1. Publica nos tópicos/áreas;
-	 * 2. Encaminha o evento para os clientes subscritos (Fases 5 a 7):
-	 *    - Sensores emitem SensorEvent -> entregue a Decisores da mesma área;
-	 *    - Decisores emitem HighLevelOrderEvent -> entregue a Atuadores da mesma área.
-	 */
-	public void onEventReceived(ClientHandler sender, Event event) {
-		synchronized (this) {
-			// Armazena na estrutura de tópicos
-			topics.publish(event);
+	private void startDispatchers() {
+		Type[] managedTopics = { Type.SENSOR, Type.DECIDER };
+		for (Type topic : managedTopics) {
+			for (Areas area : Areas.values()) {
+				Thread dispatcher = new Thread(() -> dispatchLoop(topic, area),
+						"Dispatcher-" + topic + "-" + area);
+				dispatcher.setDaemon(true);
+				dispatcherThreads.add(dispatcher);
+				dispatcher.start();
+			}
 		}
-
-		routeEvent(event);
 	}
 
-	/**
-	 * Encaminha o evento aos clientes interessados no tópico e área respetivos.
-	 */
-	private void routeEvent(Event event) {
-		Areas area = event.getArea();
-		List<ClientHandler> targets = new ArrayList<>();
+	private void dispatchLoop(Type topic, Areas area) {
+		Type subscriberType = (topic == Type.SENSOR) ? Type.DECIDER : Type.ACTUATOR;
+		TopicSlot slot = topicSlots.get(slotKey(topic, area));
 
-		synchronized (this) {
-			if (event instanceof SensorEvent) {
-				// Leituras de sensores interessam a Decisores que operem na mesma área
-				for (ClientHandler client : clients) {
-					if (client.getClientType() == Type.DECIDER && client.getArea() == area) {
-						targets.add(client);
-					}
+		while (running) {
+			try {
+				Event head = topics.peekHeadBlocking(topic, area);
+				List<ClientHandler> targets = getSubscribers(subscriberType, area);
+
+				if (targets.isEmpty()) {
+					topics.removeHead(topic, area);
+					continue;
 				}
-			} else if (event instanceof HighLevelOrderEvent) {
-				// Ordens de alto nível interessam a Atuadores da mesma área
-				for (ClientHandler client : clients) {
-					if (client.getClientType() == Type.ACTUATOR && client.getArea() == area) {
-						targets.add(client);
-					}
+
+				Set<String> pendingIds = new HashSet<>();
+				for (ClientHandler target : targets) {
+					pendingIds.add(target.getDeviceId());
+				}
+				ModifiedCountdownLatch latch = new ModifiedCountdownLatch(pendingIds.size());
+
+				// Disponibiliza o evento à cabeça da fila e acorda os clientes subscritos
+				synchronized (slot) {
+					slot.seq++;
+					slot.currentEvent = head;
+					slot.latch = latch;
+					slot.pendingDeviceIds = pendingIds;
+					slot.notifyAll();
+				}
+
+				// Espera que todos os clientes consultem o evento ou que expire waitPeriod
+				latch.await(waitPeriodMs);
+
+				synchronized (slot) {
+					slot.currentEvent = null;
+					slot.latch = null;
+					slot.pendingDeviceIds = null;
+				}
+
+				int remaining = latch.getCount();
+				if (remaining == 0) {
+					System.out.println("[Server @" + topic + "/" + area + "] Evento consultado por todos os clientes: " + head);
+				} else {
+					System.out.println("[Server @" + topic + "/" + area + "] Timeout (" + waitPeriodMs
+							+ " ms) à espera de " + remaining + " cliente(s) para: " + head);
+				}
+
+				topics.removeHead(topic, area);
+			} catch (InterruptedException e) {
+				if (!running) {
+					break;
 				}
 			}
 		}
+	}
 
-		for (ClientHandler target : targets) {
-			target.sendEvent(event);
+	/**
+	 * Usado pela thread de entrega de cada ClientHandler consumidor para esperar
+	 * pelo próximo evento disponível no seu tópico e área.
+	 */
+	DeliveryTask awaitNextEvent(ClientHandler handler, long lastSeq) throws InterruptedException {
+		Type consumedTopic = consumedTopicFor(handler.getClientType());
+		if (consumedTopic == null || handler.getArea() == null) {
+			return null;
 		}
+		TopicSlot slot = topicSlots.get(slotKey(consumedTopic, handler.getArea()));
+		synchronized (slot) {
+			while (running && handler.isRunning()
+					&& (slot.currentEvent == null
+						|| slot.seq <= lastSeq
+						|| slot.pendingDeviceIds == null
+						|| !slot.pendingDeviceIds.contains(handler.getDeviceId()))) {
+				slot.wait();
+			}
+			if (!running || !handler.isRunning()) {
+				return null;
+			}
+			slot.pendingDeviceIds.remove(handler.getDeviceId());
+			return new DeliveryTask(slot.currentEvent, slot.seq, slot.latch);
+		}
+	}
+
+	private String slotKey(Type topic, Areas area) {
+		return topic.name() + ":" + area.name();
+	}
+
+	private synchronized List<ClientHandler> getSubscribers(Type subscriberType, Areas area) {
+		List<ClientHandler> targets = new ArrayList<>();
+		for (ClientHandler client : clients) {
+			if (client.getClientType() == subscriberType && client.getArea() == area) {
+				targets.add(client);
+			}
+		}
+		return targets;
+	}
+
+	/** Gera um identificador único no sistema (Requisito 2.1). */
+	public synchronized String generateDeviceId(Type clientType) {
+		return "dev-" + clientType.name().toLowerCase() + "-" + (idCounter++);
+	}
+
+	/** Regista um cliente já validado e pronto a receber eventos. */
+	public synchronized void registerClient(ClientHandler handler) {
+		clients.add(handler);
+	}
+
+	/** Remove um cliente quando se desliga e liberta eventuais latches em espera por ele. */
+	public void unregisterClient(ClientHandler handler) {
+		int activeCount;
+		synchronized (this) {
+			clients.remove(handler);
+			activeCount = clients.size();
+		}
+		releasePendingForClient(handler);
+		System.out.println("[Server] Cliente removido: " + handler.getDeviceId() + " (Total ativos: " + activeCount + ")");
+	}
+
+	private void releasePendingForClient(ClientHandler handler) {
+		if (handler.getClientType() == null || handler.getArea() == null || handler.getDeviceId() == null) {
+			return;
+		}
+		Type consumedTopic = consumedTopicFor(handler.getClientType());
+		if (consumedTopic == null) {
+			return;
+		}
+		TopicSlot slot = topicSlots.get(slotKey(consumedTopic, handler.getArea()));
+		synchronized (slot) {
+			if (slot.pendingDeviceIds != null && slot.pendingDeviceIds.remove(handler.getDeviceId()) && slot.latch != null) {
+				slot.latch.countdown();
+			}
+			slot.notifyAll();
+		}
+	}
+
+	private Type consumedTopicFor(Type clientType) {
+		if (clientType == Type.DECIDER) {
+			return Type.SENSOR;
+		}
+		if (clientType == Type.ACTUATOR) {
+			return Type.DECIDER;
+		}
+		return null;
+	}
+
+	/** Publica o evento recebido na fila do tópico/área respetivos. */
+	public void onEventReceived(ClientHandler sender, Event event) {
+		topics.publish(event);
 	}
 
 	public void stop() {
 		List<ClientHandler> snapshot;
+		List<Thread> dispatchersSnapshot;
 		boolean wasRunning;
 		synchronized (this) {
 			wasRunning = running;
 			running = false;
 			snapshot = new ArrayList<>(clients);
 			clients.clear();
+			dispatchersSnapshot = new ArrayList<>(dispatcherThreads);
+			dispatcherThreads.clear();
+		}
+
+		for (Thread t : dispatchersSnapshot) {
+			t.interrupt();
+		}
+
+		for (TopicSlot slot : topicSlots.values()) {
+			synchronized (slot) {
+				slot.notifyAll();
+			}
 		}
 
 		try {

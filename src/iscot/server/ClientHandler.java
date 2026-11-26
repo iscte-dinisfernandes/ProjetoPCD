@@ -15,8 +15,9 @@ import iscot.events.RegistrationResponse;
  * Thread dedicada a gerir a ligação com um cliente remoto (Requisito 1.1).
  * Responsável por:
  * - Realizar o aperto de mão inicial e validação de tipo/área;
- * - Receber eventos enviados pelo cliente e encaminhá-los para o Server;
- * - Enviar eventos para o cliente através do seu ObjectOutputStream.
+ * - Receber eventos enviados pelo cliente e publicá-los no Server;
+ * - Para clientes consumidores (DECIDER/ACTUATOR), consultar eventos disponibilizados
+ *   no tópico respetivo, enviá-los ao cliente e registar o consumo no ModifiedCountdownLatch.
  */
 public class ClientHandler extends Thread {
 
@@ -30,6 +31,7 @@ public class ClientHandler extends Thread {
 	private Type clientType;
 	private Areas area;
 	private volatile boolean running = true;
+	private Thread deliveryThread;
 
 	public ClientHandler(Socket socket, Server server) {
 		this.socket = socket;
@@ -38,8 +40,9 @@ public class ClientHandler extends Thread {
 
 	@Override
 	public void run() {
+		boolean registered = false;
 		try {
-			// Nos slides: abrir canais de objetos (out primeiro no servidor também, seguido de flush)
+			// Nos slides: abrir canais de objetos (out primeiro no servidor, seguido de flush)
 			out = new ObjectOutputStream(socket.getOutputStream());
 			out.flush();
 			in = new ObjectInputStream(socket.getInputStream());
@@ -55,19 +58,24 @@ public class ClientHandler extends Thread {
 			this.clientType = reg.getType();
 			this.area = reg.getArea();
 
-			// Validar se o tipo e a área são válidos (Requisito 2.1: se o tipo não existir a ligação é recusada)
+			// Validar se o tipo e a área são válidos (Requisito 2.1)
 			if (clientType == null || clientType == Type.DWC || area == null) {
 				sendReject("Tipo de dispositivo ou área inválidos: tipo=" + clientType + ", área=" + area);
 				return;
 			}
 
-			// Gerar ID único no servidor
-			this.deviceId = server.registerClient(this);
-
-			// Responder com sucesso
+			// Gerar ID único e enviar confirmação de registo antes de ativar envio de eventos
+			this.deviceId = server.generateDeviceId(clientType);
 			RegistrationResponse okResp = new RegistrationResponse(deviceId, area, true, "Registado com sucesso");
 			out.writeObject(okResp);
 			out.flush();
+
+			server.registerClient(this);
+			registered = true;
+
+			if (clientType == Type.DECIDER || clientType == Type.ACTUATOR) {
+				startDeliveryThread();
+			}
 
 			System.out.println("[ClientHandler] Cliente registado com sucesso: ID=" + deviceId
 					+ " (" + clientType + " em " + area + ")");
@@ -86,10 +94,32 @@ public class ClientHandler extends Thread {
 			System.out.println("[ClientHandler] Cliente " + (deviceId != null ? deviceId : "não-registado") + " desligou-se.");
 		} finally {
 			close();
-			if (deviceId != null) {
+			if (registered) {
 				server.unregisterClient(this);
 			}
 		}
+	}
+
+	private void startDeliveryThread() {
+		deliveryThread = new Thread(() -> {
+			long lastSeq = 0;
+			try {
+				while (running) {
+					Server.DeliveryTask task = server.awaitNextEvent(this, lastSeq);
+					if (task == null) {
+						break;
+					}
+					lastSeq = task.seq;
+					try {
+						sendEvent(task.event);
+					} finally {
+						task.latch.countdown();
+					}
+				}
+			} catch (InterruptedException ignored) {}
+		}, "Delivery-" + deviceId);
+		deliveryThread.setDaemon(true);
+		deliveryThread.start();
 	}
 
 	/**
@@ -117,6 +147,10 @@ public class ClientHandler extends Thread {
 		close();
 	}
 
+	public boolean isRunning() {
+		return running;
+	}
+
 	public String getDeviceId() {
 		return deviceId;
 	}
@@ -131,6 +165,9 @@ public class ClientHandler extends Thread {
 
 	public synchronized void close() {
 		running = false;
+		if (deliveryThread != null) {
+			deliveryThread.interrupt();
+		}
 		try {
 			if (in != null) in.close();
 		} catch (IOException ignored) {}
