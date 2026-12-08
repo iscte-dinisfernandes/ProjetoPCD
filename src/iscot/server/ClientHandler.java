@@ -42,7 +42,7 @@ public class ClientHandler extends Thread {
 	public void run() {
 		boolean registered = false;
 		try {
-			// Nos slides: abrir canais de objetos (out primeiro no servidor, seguido de flush)
+			// Abrir canais de objetos: no servidor cria-se primeiro o out (com flush) e depois o in
 			out = new ObjectOutputStream(socket.getOutputStream());
 			out.flush();
 			in = new ObjectInputStream(socket.getInputStream());
@@ -102,14 +102,12 @@ public class ClientHandler extends Thread {
 
 	private void startDeliveryThread() {
 		deliveryThread = new Thread(() -> {
-			long lastSeq = 0;
 			try {
 				while (running) {
-					Server.DeliveryTask task = server.awaitNextEvent(this, lastSeq);
+					Server.DeliveryTask task = server.awaitNextEvent(this);
 					if (task == null) {
 						break;
 					}
-					lastSeq = task.seq;
 					try {
 						sendEvent(task.event);
 					} finally {

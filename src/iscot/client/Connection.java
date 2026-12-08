@@ -13,11 +13,11 @@ import iscot.events.RegistrationEvent;
 import iscot.events.RegistrationResponse;
 
 /**
- * Abstração de rede no cliente para envio e receção de eventos.
- * Implementa exatamente a abordagem clássica de sockets ensinada nas aulas do Prof. Luís Mota:
- * - Socket(InetAddress, port) (Slide 30 de Programação em Rede)
- * - ObjectOutputStream e ObjectInputStream (Slide 36 e 40 de Programação em Rede)
- * - Thread dedicada para ler eventos que chegam do servidor (Slide 34 de Programação em Rede)
+ * Ligação do cliente ao servidor, usada por sensores, decisores e atuadores.
+ * - Abre um Socket para o servidor e cria os canais de objetos;
+ * - Faz o registo inicial (envia RegistrationEvent e recebe o ID atribuído);
+ * - Se houver listener (decisores e atuadores), lança uma thread que fica a
+ *   ler os eventos que chegam do servidor.
  */
 public class Connection {
 
@@ -51,8 +51,8 @@ public class Connection {
 			InetAddress address = InetAddress.getByName(host);
 			socket = new Socket(address, port);
 
-			// Regra dos slides (slide 38-40): criar canais por ordem inversa à do servidor
-			// Servidor cria out (com flush) -> in; Cliente cria in -> out (com flush)
+			// Criar os canais pela ordem inversa à do servidor, senão ficam os dois bloqueados:
+			// servidor cria out (com flush) -> in; cliente cria in -> out (com flush)
 			in = new ObjectInputStream(socket.getInputStream());
 			out = new ObjectOutputStream(socket.getOutputStream());
 			out.flush();
@@ -121,7 +121,7 @@ public class Connection {
 		if (out == null || socket == null || socket.isClosed()) {
 			throw new IOException("Não conectado ao servidor.");
 		}
-		// Reset conforme slide 38 para evitar cache de objetos modificados
+		// reset() para o stream não reenviar uma cópia antiga (em cache) do objeto
 		out.reset();
 		out.writeObject(event);
 		out.flush();

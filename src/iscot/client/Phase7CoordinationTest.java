@@ -25,7 +25,8 @@ import iscot.server.Server;
  * 1. ModifiedCountdownLatch (countdown antecipado e timeout);
  * 2. Recusa de registo inválido (Type.DWC / null);
  * 3. Fila ordenada com 2 atuadores, Decider e 4 tipos de sensores;
- * 4. Isolamento entre áreas (LivingRoom vs Garden).
+ * 4. Isolamento entre áreas (LivingRoom vs Garden);
+ * 5. Cada cliente só pode publicar no seu tópico.
  */
 public class Phase7CoordinationTest {
 
@@ -156,10 +157,42 @@ public class Phase7CoordinationTest {
 		System.out.println("OK Teste 3!");
 	}
 
+	/** Um atuador não pode publicar leituras de sensor: o servidor deve ignorar o evento. */
+	private static void testClientCanOnlyPublishOwnTopic() throws Exception {
+		System.out.println("--- Teste 4: Cliente só publica no seu tópico ---");
+		int port = 8093;
+		Server server = new Server(port, 500);
+		new Thread(() -> {
+			try {
+				server.start();
+			} catch (IOException ignored) {}
+		}).start();
+		Thread.sleep(300);
+
+		List<Event> deciderEvents = Collections.synchronizedList(new ArrayList<>());
+		Connection decider = new Connection("localhost", port, Type.DECIDER, Areas.Kitchen, deciderEvents::add);
+		Connection actuator = new Connection("localhost", port, Type.ACTUATOR, Areas.Kitchen, e -> {});
+		decider.start();
+		actuator.start();
+		Thread.sleep(200);
+
+		// Atuador tenta publicar uma leitura de sensor -> deve ser ignorada
+		actuator.sendEvent(new LightSensorEvent(actuator.getAssignedDeviceId(), Areas.Kitchen, 10.0));
+		Thread.sleep(500);
+		assertTrue(deciderEvents.isEmpty(), "Decisor não devia receber eventos publicados por um atuador");
+
+		decider.close();
+		actuator.close();
+		server.stop();
+		Thread.sleep(200);
+		System.out.println("OK Teste 4!");
+	}
+
 	public static void main(String[] args) throws Exception {
 		testModifiedCountdownLatch();
 		testInvalidRegistrationRejected();
 		testEndToEndAllRulesAndMultipleActuators();
+		testClientCanOnlyPublishOwnTopic();
 		System.out.println("\n>>> TODOS OS TESTES DAS FASES 5-7 PASSARAM COM SUCESSO! <<<");
 		System.exit(0);
 	}

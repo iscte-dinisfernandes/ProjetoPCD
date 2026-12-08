@@ -17,10 +17,14 @@ public abstract class ComponentState extends JPanel {
     }
 
     public final void setAtivo(boolean ativo) {
-        SwingUtilities.invokeLater(() -> {
+        // Se já estamos na thread do Swing (EDT), atualiza logo o estado, para que
+        // um isAtivo() feito a seguir já veja o valor novo. Senão, passa para a EDT.
+        if (SwingUtilities.isEventDispatchThread()) {
             this.ativo = ativo;
             repaint();
-        });
+        } else {
+            SwingUtilities.invokeLater(() -> setAtivo(ativo));
+        }
     }
 
     protected final Color corEstado() {

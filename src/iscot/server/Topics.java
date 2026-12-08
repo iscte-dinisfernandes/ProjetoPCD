@@ -18,8 +18,8 @@ import iscot.events.SensorEvent;
  *  - SENSOR:  leituras dos sensores (quem as lê são os decisores);
  *  - DECIDER: ordens de alto nível dos decisores (quem as lê são os atuadores).
  *
- * Coordenação implementada de raiz com synchronized/wait/notifyAll sobre a fila
- * de cada (tópico, área), conforme os mandamentos de PCD.
+ * Coordenação feita com synchronized/wait/notifyAll sobre a fila de cada
+ * (tópico, área), sem usar as classes de java.util.concurrent.
  */
 public class Topics {
 
@@ -59,14 +59,6 @@ public class Topics {
 		synchronized (queue) {
 			queue.add(event);
 			queue.notifyAll();
-		}
-	}
-
-	/** Devolve uma cópia dos eventos atuais de um tópico numa área. */
-	public List<Event> getEvents(Type topic, Areas area) {
-		List<Event> queue = getQueue(topic, area);
-		synchronized (queue) {
-			return new ArrayList<>(queue);
 		}
 	}
 

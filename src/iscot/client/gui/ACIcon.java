@@ -20,10 +20,13 @@ public class ACIcon extends ComponentState {
  * @param modo: valores 
  */
 	public void setModo(AirConditioningMode mode) {
-	    SwingUtilities.invokeLater(() -> {
+	    // Mesma ideia do ComponentState.setAtivo: na EDT atualiza logo o modo.
+	    if (SwingUtilities.isEventDispatchThread()) {
 	        this.mode = mode;
 	        setAtivo(mode != AirConditioningMode.Desligado);
-	    });
+	    } else {
+	        SwingUtilities.invokeLater(() -> setModo(mode));
+	    }
 	}
 
 	public AirConditioningMode getModo() {

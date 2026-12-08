@@ -13,6 +13,8 @@ import java.util.Set;
 import iscot.enums.Areas;
 import iscot.enums.Type;
 import iscot.events.Event;
+import iscot.events.HighLevelOrderEvent;
+import iscot.events.SensorEvent;
 
 /**
  * Servidor central IscoT (Message Broker).
@@ -40,21 +42,24 @@ public class Server {
 	private volatile boolean running = true;
 	private ServerSocket serverSocket;
 
+	/** Evento a entregar a um cliente + latch onde o cliente regista o consumo. */
 	static class DeliveryTask {
 		final Event event;
-		final long seq;
 		final ModifiedCountdownLatch latch;
 
-		DeliveryTask(Event event, long seq, ModifiedCountdownLatch latch) {
+		DeliveryTask(Event event, ModifiedCountdownLatch latch) {
 			this.event = event;
-			this.seq = seq;
 			this.latch = latch;
 		}
 	}
 
+	/**
+	 * Evento atualmente disponível num (tópico, área).
+	 * pendingDeviceIds = clientes que ainda não foram buscar o evento; quando um
+	 * cliente o vai buscar sai do conjunto, por isso nunca o recebe duas vezes.
+	 */
 	private static class TopicSlot {
 		Event currentEvent;
-		long seq;
 		ModifiedCountdownLatch latch;
 		Set<String> pendingDeviceIds;
 	}
@@ -132,7 +137,6 @@ public class Server {
 
 				// Disponibiliza o evento à cabeça da fila e acorda os clientes subscritos
 				synchronized (slot) {
-					slot.seq++;
 					slot.currentEvent = head;
 					slot.latch = latch;
 					slot.pendingDeviceIds = pendingIds;
@@ -169,17 +173,16 @@ public class Server {
 	 * Usado pela thread de entrega de cada ClientHandler consumidor para esperar
 	 * pelo próximo evento disponível no seu tópico e área.
 	 */
-	DeliveryTask awaitNextEvent(ClientHandler handler, long lastSeq) throws InterruptedException {
+	DeliveryTask awaitNextEvent(ClientHandler handler) throws InterruptedException {
 		Type consumedTopic = consumedTopicFor(handler.getClientType());
 		if (consumedTopic == null || handler.getArea() == null) {
 			return null;
 		}
 		TopicSlot slot = topicSlots.get(slotKey(consumedTopic, handler.getArea()));
 		synchronized (slot) {
+			// Espera até haver um evento que este cliente ainda não foi buscar
 			while (running && handler.isRunning()
-					&& (slot.currentEvent == null
-						|| slot.seq <= lastSeq
-						|| slot.pendingDeviceIds == null
+					&& (slot.pendingDeviceIds == null
 						|| !slot.pendingDeviceIds.contains(handler.getDeviceId()))) {
 				slot.wait();
 			}
@@ -187,7 +190,7 @@ public class Server {
 				return null;
 			}
 			slot.pendingDeviceIds.remove(handler.getDeviceId());
-			return new DeliveryTask(slot.currentEvent, slot.seq, slot.latch);
+			return new DeliveryTask(slot.currentEvent, slot.latch);
 		}
 	}
 
@@ -253,8 +256,22 @@ public class Server {
 		return null;
 	}
 
-	/** Publica o evento recebido na fila do tópico/área respetivos. */
+	/**
+	 * Publica o evento recebido na fila do tópico/área respetivos.
+	 * Cada cliente só pode publicar no seu tópico (secção 1 do enunciado):
+	 * sensores publicam SensorEvent, decisores publicam HighLevelOrderEvent
+	 * e atuadores não publicam nada. O evento tem de ser da área do cliente.
+	 */
 	public void onEventReceived(ClientHandler sender, Event event) {
+		boolean podePublicar =
+				(sender.getClientType() == Type.SENSOR && event instanceof SensorEvent)
+				|| (sender.getClientType() == Type.DECIDER && event instanceof HighLevelOrderEvent);
+
+		if (!podePublicar || event.getArea() != sender.getArea()) {
+			System.out.println("[Server] Evento ignorado: " + sender.getDeviceId() + " ("
+					+ sender.getClientType() + " em " + sender.getArea() + ") não pode publicar " + event);
+			return;
+		}
 		topics.publish(event);
 	}
 
